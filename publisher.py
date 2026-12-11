@@ -131,23 +131,8 @@ class PublisherApp:
         self.notes_text = tk.Text(frame2, height=9, width=60, font=("Arial", 10))
         self.notes_text.pack(fill="x", pady=5)
         
-        default_notes = "- Исправлены ошибки\n- Улучшена стабильность"
-        try:
-            local_json = os.path.join(BASE_DIR, "version.json")
-            if os.path.exists(local_json):
-                with open(local_json, 'r', encoding='utf-8') as f:
-                    vdata = json.load(f)
-                    if vdata.get('release_notes'):
-                        raw_notes = vdata['release_notes']
-                        raw_notes = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', raw_notes)
-                        raw_notes = re.sub(r'[^\S\r\n]', ' ', raw_notes)
-                        raw_notes = raw_notes.replace('\r\n', '\n').replace('\r', '\n')
-                        raw_notes = re.sub(r' +', ' ', raw_notes)
-                        default_notes = raw_notes
-        except Exception:
-            pass
-            
-        self.notes_text.insert("1.0", default_notes)
+        # Поле всегда пустое при запуске
+        self.notes_text.insert("1.0", "")
 
         btn_publish = tk.Button(frame2, text="Скопировать установщик и обновить version.json в сети", bg="#2196F3", fg="white", font=("Arial", 10, "bold"), command=self.publish_release)
         btn_publish.pack(fill="x", pady=5)

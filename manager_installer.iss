@@ -2,8 +2,8 @@
 ; Создан для сборки, выполненной через PyInstaller (файл Zakazuha.exe в папке dist)
 
 #define MyAppName "Заказуха"
-#define MyAppVersion "2.1.7"
-#define MyAppPublisher "Энергослужба"
+#define MyAppVersion "2.1.8"
+#define MyAppPublisher "ОАО «МогНат»"
 ; ВАЖНО: Имя файла на английском, как его собрал PyInstaller
 #define MyAppExeName "Zakazuha.exe" 
 

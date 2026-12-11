@@ -129,6 +129,15 @@ class MainWindow(QMainWindow):
         self.order_manager = OrderManager()
         self.report_manager = ReportManager(self.price_manager.db_path)
 
+        # Миграция пароля администратора в базу данных (если в базе его еще нет)
+        if not self.report_manager.get_admin_pwd_hash():
+            old_hash = self.export_config.get("admin_pwd_hash")
+            if not old_hash:
+                old_hash = hash_password("admins")
+            self.report_manager.set_admin_pwd_hash(old_hash)
+            self.export_config.pop("admin_pwd_hash", None)
+            self.save_config()
+
         try:
             self.order_manager.load_draft(self.draft_path)
         except Exception as e:
@@ -272,10 +281,10 @@ class MainWindow(QMainWindow):
                 creationflags=creation_flags,
             )
 
-            # 3. Мгновенно завершаем текущий процесс, чтобы установщик
-            # не ждал, пока Python закроет окна и освободит файлы.
-            # Мы уже сохранили все данные выше, так что это безопасно.
-            # ИСПРАВЛЕНИЕ: Убрали локальный import os, который ломал функцию!
+            # Даем установщику 1 секунду, чтобы он гарантированно запустился в системе
+            import time
+            time.sleep(1.0)
+
             os._exit(0)
 
         except Exception as e:
@@ -360,6 +369,7 @@ class MainWindow(QMainWindow):
         default = {
             "num": True, "article": True, "name": True, "price": True,
             "qty": True, "pack": True, "unit": True, "gtin": True, "source": True,
+            "purpose": True,
             "org": True, "contact": True, "fio": True, "cat": True, "note": True,
             "sources": ["TDM", "TDM_img", "IEK", "IEK_svet"],
             "theme": "Светлая",

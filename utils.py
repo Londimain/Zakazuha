@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 
 def show_message(parent, title, text, is_error=False):
+    from PySide6.QtWidgets import QApplication
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
     dialog.setMinimumWidth(400)
@@ -31,7 +32,8 @@ def show_message(parent, title, text, is_error=False):
     icon_label = QLabel()
     icon_enum = QStyle.SP_MessageBoxWarning if is_error else QStyle.SP_MessageBoxInformation
     
-    icon = parent.style().standardIcon(icon_enum)
+    style = parent.style() if parent is not None else QApplication.style()
+    icon = style.standardIcon(icon_enum)
     icon_label.setPixmap(icon.pixmap(40, 40))
     icon_label.setAlignment(Qt.AlignCenter)
 
@@ -51,6 +53,7 @@ def show_message(parent, title, text, is_error=False):
     dialog.exec()
 
 def show_confirm(parent, title, text):
+    from PySide6.QtWidgets import QApplication
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
     dialog.setMinimumWidth(450) # <--- ИЗМЕНЕНО С 650 НА 450
@@ -72,7 +75,8 @@ def show_confirm(parent, title, text):
 
     h_layout = QHBoxLayout()
     icon_label = QLabel()
-    icon = parent.style().standardIcon(QStyle.SP_MessageBoxQuestion)
+    style = parent.style() if parent is not None else QApplication.style()
+    icon = style.standardIcon(QStyle.SP_MessageBoxQuestion)
     icon_label.setPixmap(icon.pixmap(40, 40))
     icon_label.setAlignment(Qt.AlignCenter)
 
