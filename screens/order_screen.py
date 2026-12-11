@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QComboBox, QTreeWidget, QTreeWidgetItem, QMessageBox,
                                QApplication, QInputDialog)
 from PySide6.QtCore import Qt, Signal, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QBrush
+from PySide6.QtGui import QColor, QPainter, QPen, QBrush, QShortcut, QKeySequence
 from utils import show_message, show_confirm, ask_password, verify_password
 
 
@@ -121,32 +121,32 @@ class OrderScreen(QWidget):
         layout = QVBoxLayout(self)
         btn_layout = QHBoxLayout()
         
-        btn_manual = QPushButton("+ Добавить")
-        btn_manual.setStyleSheet("""
+        self.btn_manual = QPushButton("+ Добавить")
+        self.btn_manual.setStyleSheet("""
             QPushButton { background-color: #5cb85c; color: black; font-weight: bold; border-radius: 4px; padding: 6px; }
             QPushButton:hover { background-color: #449d44; }
             QPushButton:pressed { background-color: #398439; }
         """)
-        btn_manual.clicked.connect(self.add_manual_item)
+        self.btn_manual.clicked.connect(self.add_manual_item)
         
-        btn_edit = QPushButton("Редактировать")
-        btn_edit.setStyleSheet("""
+        self.btn_edit = QPushButton("Редактировать")
+        self.btn_edit.setStyleSheet("""
             QPushButton { background-color: #f0ad4e; color: black; font-weight: bold; border-radius: 4px; padding: 6px; }
             QPushButton:hover { background-color: #ec971f; }
             QPushButton:pressed { background-color: #d58512; }
         """)
-        btn_edit.clicked.connect(self.edit_item)
+        self.btn_edit.clicked.connect(self.edit_item)
         
-        btn_del_selected = QPushButton("Удалить выбранные")
-        btn_del_selected.setStyleSheet("""
+        self.btn_del_selected = QPushButton("Удалить выбранные")
+        self.btn_del_selected.setStyleSheet("""
             QPushButton { background-color: #d9534f; color: black; font-weight: bold; border-radius: 4px; padding: 6px; }
             QPushButton:hover { background-color: #c9302c; }
             QPushButton:pressed { background-color: #ac2925; }
         """)
-        btn_del_selected.clicked.connect(self.delete_selected)
+        self.btn_del_selected.clicked.connect(self.delete_selected)
         
-        btn_clear = QPushButton("Очистить список")
-        btn_clear.clicked.connect(self.clear_order)
+        self.btn_clear = QPushButton("Очистить список")
+        self.btn_clear.clicked.connect(self.clear_order)
         
         self.btn_save = QPushButton("Создать отчёт")
         self.btn_save.setStyleSheet("""
@@ -165,10 +165,10 @@ class OrderScreen(QWidget):
         self.btn_cancel_edit.clicked.connect(self.cancel_edit)
         self.btn_cancel_edit.setVisible(False)
         
-        btn_layout.addWidget(btn_manual)
-        btn_layout.addWidget(btn_edit)
-        btn_layout.addWidget(btn_del_selected)
-        btn_layout.addWidget(btn_clear)
+        btn_layout.addWidget(self.btn_manual)
+        btn_layout.addWidget(self.btn_edit)
+        btn_layout.addWidget(self.btn_del_selected)
+        btn_layout.addWidget(self.btn_clear)
         btn_layout.addWidget(self.btn_save)
         btn_layout.addWidget(self.btn_cancel_edit)
         btn_layout.addStretch()
@@ -521,6 +521,13 @@ class OrderScreen(QWidget):
         self.table.setSortingEnabled(False)
         self.main_app.update_order_badge()
 
+        # Скрываем кнопки, если заявка пустая
+        has_items = len(self.main_app.order_manager.items) > 0
+        self.btn_edit.setVisible(has_items)
+        self.btn_del_selected.setVisible(has_items)
+        self.btn_clear.setVisible(has_items)
+        self.btn_save.setVisible(has_items)
+
     def edit_qty_dialog(self, row):
         if row >= len(self.main_app.order_manager.items):
             return
@@ -846,8 +853,8 @@ class OrderScreen(QWidget):
             self.main_app.order_manager.save_draft(self.main_app.draft_path)
             self.refresh()
 
-    def ask_purpose_name(self, title, prompt, default=""):
-        dialog = QDialog(self)
+    def ask_purpose_name(self, title, prompt, default="", parent=None):
+        dialog = QDialog(parent if parent is not None else self)
         dialog.setWindowTitle(title)
         dialog.setMinimumWidth(320)
         
@@ -928,6 +935,8 @@ class OrderScreen(QWidget):
             tree.clear()
             current_node = None
             purposes = self.main_app.report_manager.get_purposes()
+            
+            # ПЕРВЫЙ ПРОХОД: создаем все узлы без привязки
             nodes = {}
             for pid, name, parent_id in purposes:
                 node = QTreeWidgetItem([name])
@@ -937,14 +946,16 @@ class OrderScreen(QWidget):
                 # Запоминаем нужный узел
                 if current_purpose and name == current_purpose:
                     current_node = node
-                
+                    
+            # ВТОРОЙ ПРОХОД: выстраиваем иерархию
+            for pid, name, parent_id in purposes:
+                node = nodes[pid]
                 if parent_id and parent_id in nodes:
                     nodes[parent_id].addChild(node)
                 else:
                     tree.addTopLevelItem(node)
             
             # Делаем категории (папки) жирными. 
-            # Убрано принудительное разворачивание всех папок!
             for i in range(tree.topLevelItemCount()):
                 top = tree.topLevelItem(i)
                 if top.childCount() > 0:
@@ -985,6 +996,7 @@ class OrderScreen(QWidget):
             QPushButton:pressed { background-color: #d58512; }
         """)
         btn_del = QPushButton("Удалить")
+        btn_del.setObjectName("btn_del_purpose")
         btn_del.setStyleSheet("""
             QPushButton { background-color: #d9534f; color: black; font-weight: bold; border-radius: 4px; padding: 6px; }
             QPushButton:hover { background-color: #c9302c; }
@@ -996,25 +1008,41 @@ class OrderScreen(QWidget):
         layout.addLayout(btn_layout)
 
         def add_purpose():
-            name, ok = self.ask_purpose_name("Добавить", "Название назначения:")
+            name, ok = self.ask_purpose_name(
+                "Добавить", "Название назначения:", parent=dialog
+            )
             if ok and name:
                 parent_item = tree.currentItem()
                 parent_id = parent_item.data(0, Qt.UserRole) if parent_item else None
                 if self.main_app.report_manager.add_purpose(name, parent_id):
                     load_tree()
                 else:
-                    show_message(dialog, "Ошибка", "Такое назначение уже существует!", is_error=True)
+                    if parent_id is None:
+                        where = "в корне справочника"
+                    else:
+                        where = f"внутри «{parent_item.text(0)}»"
+                    show_message(
+                        dialog, "Ошибка",
+                        f"Назначение «{name}» {where} уже существует!",
+                        is_error=True
+                    )
 
         def edit_purpose():
             item = tree.currentItem()
             if not item:
+                show_message(dialog, "Внимание", "Выберите назначение для изменения!", is_error=True)
                 return
             pid = item.data(0, Qt.UserRole)
             old_name = item.text(0)
             pwd = ask_password(dialog, "Пароль", "Введите пароль администратора:")
-            if not pwd or not verify_password(pwd, self.main_app.export_config.get("admin_pwd_hash")):
+            if pwd is None:
                 return
-            new_name, ok = self.ask_purpose_name("Изменить", "Новое название:", old_name)
+            if not verify_password(pwd, self.main_app.report_manager.get_admin_pwd_hash()):
+                show_message(dialog, "Ошибка", "Неверный пароль администратора!", is_error=True)
+                return
+            new_name, ok = self.ask_purpose_name(
+                "Изменить", "Новое название:", old_name, parent=dialog
+            )
             if ok and new_name:
                 if self.main_app.report_manager.update_purpose(pid, new_name):
                     # Обновляем в текущей заявке
@@ -1033,11 +1061,15 @@ class OrderScreen(QWidget):
         def del_purpose():
             item = tree.currentItem()
             if not item:
+                show_message(dialog, "Внимание", "Выберите назначение для удаления!", is_error=True)
                 return
             pid = item.data(0, Qt.UserRole)
             old_name = item.text(0)
             pwd = ask_password(dialog, "Пароль", "Введите пароль администратора:")
-            if not pwd or not verify_password(pwd, self.main_app.export_config.get("admin_pwd_hash")):
+            if pwd is None:
+                return
+            if not verify_password(pwd, self.main_app.report_manager.get_admin_pwd_hash()):
+                show_message(dialog, "Ошибка", "Неверный пароль администратора!", is_error=True)
                 return
             
             msg = f"Удалить назначение «{old_name}»?\n\nОно также исчезнет из всех товаров, где было указано."
@@ -1055,6 +1087,13 @@ class OrderScreen(QWidget):
         btn_add.clicked.connect(add_purpose)
         btn_edit.clicked.connect(edit_purpose)
         btn_del.clicked.connect(del_purpose)
+
+        # Надежная обработка клавиш Delete и Backspace для всего окна справочника
+        shortcut_del = QShortcut(QKeySequence(Qt.Key_Delete), dialog)
+        shortcut_del.activated.connect(del_purpose)
+        
+        shortcut_bksp = QShortcut(QKeySequence(Qt.Key_Backspace), dialog)
+        shortcut_bksp.activated.connect(del_purpose)
 
         result = {"value": None}
 
@@ -1126,11 +1165,13 @@ class OrderScreen(QWidget):
         
         f_month = QComboBox()
         f_month.addItems(["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"])
+        f_month.setCursor(Qt.PointingHandCursor)
         
         f_note = QLineEdit()
         
         f_status = QComboBox()
         f_status.addItems(["Ожидание", "Обработка", "Выполнено"])
+        f_status.setCursor(Qt.PointingHandCursor)
 
         if self.main_app.editing_order:
             meta = self.main_app.editing_order["meta"]
@@ -1190,6 +1231,22 @@ class OrderScreen(QWidget):
             
             if self.main_app.editing_order:
                 order_id = self.main_app.editing_order["id"]
+                saved_updated_at = self.main_app.editing_order.get("updated_at")
+                current_updated_at = self.main_app.report_manager.get_order_updated_at(order_id)
+
+                if saved_updated_at and current_updated_at and current_updated_at != saved_updated_at:
+                    conflict_msg = (
+                        "Этот отчёт был изменён другим пользователем после того, как вы начали "
+                        "его редактировать.\n\n"
+                        "Если вы сохраните свои изменения, они перезапишут чужие правки.\n\n"
+                        "Перезаписать отчёт своими изменениями?\n\n"
+                        "• «Да» — ваши правки затрут изменения другого пользователя.\n"
+                        "• «Отмена» — вернётесь в заявку и сможете сначала посмотреть актуальную "
+                        "версию отчёта (нажмите «Отмена» на панели кнопок, затем обновите вкладку «Отчёты»)."
+                    )
+                    if not show_confirm(self, "Конфликт изменений", conflict_msg):
+                        return
+
                 self.main_app.report_manager.update_order(order_id, new_meta, items_to_save)
                 show_message(self, "Успех", "Отчёт успешно обновлён!")
                 self.main_app.editing_order = None

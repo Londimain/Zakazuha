@@ -97,9 +97,9 @@ class OrderManager:
 
     def save_to_excel(self, path, meta, items, config=None):
         if not config:
-            config = {"num": True, "article": True, "name": True, "price": True, "qty": True, "pack": True, "unit": True, "gtin": True, "source": True, "org": True, "contact": True, "fio": True, "cat": True, "note": True}
+            config = {"num": True, "article": True, "name": True, "price": True, "qty": True, "pack": True, "unit": True, "gtin": True, "source": True, "purpose": True, "org": True, "contact": True, "fio": True, "cat": True, "note": True}
         
-        headers_map = {"num": "№", "article": "Артикул", "name": "Наименование", "price": "Цена", "qty": "Кол-во", "pack": "Упаковка", "unit": "Ед.", "gtin": "GTIN", "source": "Источник"}
+        headers_map = {"num": "№", "article": "Артикул", "name": "Наименование", "price": "Цена", "qty": "Кол-во", "pack": "Упаковка", "unit": "Ед.", "gtin": "GTIN", "source": "Источник", "purpose": "Назначение"}
         active_keys = [k for k, v in config.items() if v and k in headers_map]
 
         wb = Workbook()
@@ -122,7 +122,7 @@ class OrderManager:
 
     def merge_items_to_excel(self, output_path, items_list, config=None):
         if not config: return
-        headers_map = {"num": "№", "article": "Артикул", "name": "Наименование", "price": "Цена", "qty": "Кол-во", "pack": "Упаковка", "unit": "Ед.", "gtin": "GTIN", "source": "Источник"}
+        headers_map = {"num": "№", "article": "Артикул", "name": "Наименование", "price": "Цена", "qty": "Кол-во", "pack": "Упаковка", "unit": "Ед.", "gtin": "GTIN", "source": "Источник", "purpose": "Назначение"}
         active_keys = [k for k, v in config.items() if v and k in headers_map]
 
         wb = Workbook()

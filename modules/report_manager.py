@@ -42,14 +42,45 @@ class ReportManager:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS purposes (
                     id INTEGER PRIMARY KEY,
-                    name TEXT UNIQUE NOT NULL,
+                    name TEXT NOT NULL,
                     parent_id INTEGER
                 )
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                )
+            """)
+
+            # Миграция: если в старой БД на колонке name остался UNIQUE —
+            # пересоздаём таблицу без него (иначе нельзя делать одноимённые
+            # подкатегории у разных родителей).
+            try:
+                row = conn.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='purposes'"
+                ).fetchone()
+                if row and row[0] and 'UNIQUE' in row[0].upper():
+                    conn.execute("ALTER TABLE purposes RENAME TO purposes_old_migration")
+                    conn.execute("""
+                        CREATE TABLE purposes (
+                            id INTEGER PRIMARY KEY,
+                            name TEXT NOT NULL,
+                            parent_id INTEGER
+                        )
+                    """)
+                    conn.execute(
+                        "INSERT INTO purposes (id, name, parent_id) "
+                        "SELECT id, name, parent_id FROM purposes_old_migration"
+                    )
+                    conn.execute("DROP TABLE purposes_old_migration")
+                    print("[Migration] purposes: UNIQUE-ограничение на name удалено")
+            except Exception as e:
+                print(f"[Migration] purposes: {e}")
             
             conn.execute("CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id)")
 
-            for col, col_type in [("fio", "TEXT"), ("note", "TEXT"), ("phone", "TEXT"), ("email", "TEXT"), ("month", "TEXT"), ("status", "TEXT")]:
+            for col, col_type in [("fio", "TEXT"), ("note", "TEXT"), ("phone", "TEXT"), ("email", "TEXT"), ("month", "TEXT"), ("status", "TEXT"), ("updated_at", "TEXT")]:
                 try:
                     conn.execute(f"ALTER TABLE orders_meta ADD COLUMN {col} {col_type}")
                 except sqlite3.OperationalError:
@@ -116,14 +147,16 @@ class ReportManager:
     def add_order(self, meta, items):
         with sqlite3.connect(self.db_path) as conn:
             cur = conn.cursor()
+            now = datetime.datetime.now().isoformat(timespec="seconds")
             cur.execute(
                 "INSERT INTO orders_meta "
-                "(created_at, organization, contact, category, fio, note, file_path, phone, email, month, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (datetime.datetime.now().isoformat(timespec="seconds"),
+                "(created_at, organization, contact, category, fio, note, file_path, phone, email, month, status, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (now,
                  meta.get("organization", ""), meta.get("contact", ""),
                  meta.get("category", ""), meta.get("fio", ""), meta.get("note", ""), "",
-                 meta.get("phone", ""), meta.get("email", ""), meta.get("month", ""), meta.get("status", ""))
+                 meta.get("phone", ""), meta.get("email", ""), meta.get("month", ""), meta.get("status", ""),
+                 now)
             )
             order_id = cur.lastrowid
             self._save_items(conn, order_id, items)
@@ -131,13 +164,23 @@ class ReportManager:
 
     def update_order(self, order_id, meta, items):
         with sqlite3.connect(self.db_path) as conn:
+            now = datetime.datetime.now().isoformat(timespec="seconds")
             conn.execute(
-                "UPDATE orders_meta SET organization=?, contact=?, category=?, fio=?, note=?, phone=?, email=?, month=?, status=? WHERE id=?",
+                "UPDATE orders_meta SET organization=?, contact=?, category=?, fio=?, note=?, phone=?, email=?, month=?, status=?, updated_at=? WHERE id=?",
                 (meta.get("organization", ""), meta.get("contact", ""),
                  meta.get("category", ""), meta.get("fio", ""), meta.get("note", ""),
-                 meta.get("phone", ""), meta.get("email", ""), meta.get("month", ""), meta.get("status", ""), order_id)
+                 meta.get("phone", ""), meta.get("email", ""), meta.get("month", ""), meta.get("status", ""),
+                 now, order_id)
             )
             self._save_items(conn, order_id, items)
+
+    def get_order_updated_at(self, order_id):
+        """Возвращает строку updated_at отчёта (или None)."""
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT updated_at FROM orders_meta WHERE id=?", (order_id,)
+            ).fetchone()
+            return row[0] if row else None
 
     def set_item_bought(self, item_id, bought):
         with sqlite3.connect(self.db_path) as conn:
@@ -148,11 +191,13 @@ class ReportManager:
             
     def update_order_meta(self, order_id, meta):
         with sqlite3.connect(self.db_path) as conn:
+            now = datetime.datetime.now().isoformat(timespec="seconds")
             conn.execute(
-                "UPDATE orders_meta SET organization=?, contact=?, category=?, fio=?, note=?, phone=?, email=?, month=?, status=? WHERE id=?",
+                "UPDATE orders_meta SET organization=?, contact=?, category=?, fio=?, note=?, phone=?, email=?, month=?, status=?, updated_at=? WHERE id=?",
                 (meta.get("organization", ""), meta.get("contact", ""),
                  meta.get("category", ""), meta.get("fio", ""), meta.get("note", ""),
-                 meta.get("phone", ""), meta.get("email", ""), meta.get("month", ""), meta.get("status", ""), order_id)
+                 meta.get("phone", ""), meta.get("email", ""), meta.get("month", ""), meta.get("status", ""),
+                 now, order_id)
             )
 
     def update_order_date(self, order_id, date_str):
@@ -161,13 +206,21 @@ class ReportManager:
             iso = date_str + "T00:00:00"
         else:
             iso = date_str
+        now = datetime.datetime.now().isoformat(timespec="seconds")
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("UPDATE orders_meta SET created_at=? WHERE id=?", (iso, order_id))
+            conn.execute(
+                "UPDATE orders_meta SET created_at=?, updated_at=? WHERE id=?",
+                (iso, now, order_id)
+            )
 
     def update_order_month(self, order_id, month):
         """Меняет поле month у отчёта."""
+        now = datetime.datetime.now().isoformat(timespec="seconds")
         with sqlite3.connect(self.db_path) as conn:
-            conn.execute("UPDATE orders_meta SET month=? WHERE id=?", (month, order_id))
+            conn.execute(
+                "UPDATE orders_meta SET month=?, updated_at=? WHERE id=?",
+                (month, now, order_id)
+            )
 
     def get_items(self, order_id):
         with sqlite3.connect(self.db_path) as conn:
@@ -234,25 +287,59 @@ class ReportManager:
 
     def add_purpose(self, name, parent_id=None):
         with sqlite3.connect(self.db_path) as conn:
-            try:
-                conn.execute("INSERT INTO purposes (name, parent_id) VALUES (?, ?)", (name, parent_id))
-                return True
-            except sqlite3.IntegrityError:
+            # Дубликат ищем только в пределах одного родителя
+            if parent_id is None:
+                existing = conn.execute(
+                    "SELECT id FROM purposes WHERE name=? AND parent_id IS NULL",
+                    (name,)
+                ).fetchone()
+            else:
+                existing = conn.execute(
+                    "SELECT id FROM purposes WHERE name=? AND parent_id=?",
+                    (name, parent_id)
+                ).fetchone()
+            if existing:
                 return False
+            conn.execute(
+                "INSERT INTO purposes (name, parent_id) VALUES (?, ?)",
+                (name, parent_id)
+            )
+            return True
 
     def update_purpose(self, purpose_id, new_name):
         with sqlite3.connect(self.db_path) as conn:
-            try:
-                # Получаем старое имя, чтобы обновить его во всех товарах
-                row = conn.execute("SELECT name FROM purposes WHERE id=?", (purpose_id,)).fetchone()
-                if row:
-                    old_name = row[0]
-                    conn.execute("UPDATE order_items SET purpose=? WHERE purpose=?", (new_name, old_name))
-                
-                conn.execute("UPDATE purposes SET name=? WHERE id=?", (new_name, purpose_id))
-                return True
-            except sqlite3.IntegrityError:
+            row = conn.execute(
+                "SELECT name, parent_id FROM purposes WHERE id=?",
+                (purpose_id,)
+            ).fetchone()
+            if not row:
                 return False
+            old_name, parent_id = row
+
+            # Дубликат проверяем только среди "сестёр" (тот же родитель)
+            if parent_id is None:
+                existing = conn.execute(
+                    "SELECT id FROM purposes WHERE name=? AND parent_id IS NULL AND id!=?",
+                    (new_name, purpose_id)
+                ).fetchone()
+            else:
+                existing = conn.execute(
+                    "SELECT id FROM purposes WHERE name=? AND parent_id=? AND id!=?",
+                    (new_name, parent_id, purpose_id)
+                ).fetchone()
+            if existing:
+                return False
+
+            if old_name != new_name:
+                conn.execute(
+                    "UPDATE order_items SET purpose=? WHERE purpose=?",
+                    (new_name, old_name)
+                )
+            conn.execute(
+                "UPDATE purposes SET name=? WHERE id=?",
+                (new_name, purpose_id)
+            )
+            return True
 
     def delete_purpose(self, purpose_id):
         with sqlite3.connect(self.db_path) as conn:
@@ -265,3 +352,18 @@ class ReportManager:
             
             conn.execute("DELETE FROM purposes WHERE id=?", (purpose_id,))
             conn.execute("UPDATE purposes SET parent_id = NULL WHERE parent_id=?", (purpose_id,))
+            
+    def get_admin_pwd_hash(self):
+        """Возвращает хеш пароля администратора из БД."""
+        with sqlite3.connect(self.db_path) as conn:
+            try:
+                row = conn.execute("SELECT value FROM app_settings WHERE key='admin_pwd_hash'").fetchone()
+                return row[0] if row else None
+            except sqlite3.OperationalError:
+                return None
+
+    def set_admin_pwd_hash(self, pwd_hash):
+        """Сохраняет хеш пароля администратора в БД."""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('admin_pwd_hash', ?)", (pwd_hash,))

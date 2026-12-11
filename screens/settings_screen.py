@@ -198,7 +198,7 @@ class SettingsScreen(QWidget):
     def change_admin_pwd(self):
         old_pwd, ok1 = show_input(self, "Смена пароля", "Введите текущий пароль администратора:", echo_password=True)
         if not ok1: return
-        if not verify_password(old_pwd, self.main_app.export_config.get("admin_pwd_hash")):
+        if not verify_password(old_pwd, self.main_app.report_manager.get_admin_pwd_hash()):
             show_message(self, "Ошибка", "Неверный текущий пароль!", is_error=True)
             return
             
@@ -206,6 +206,5 @@ class SettingsScreen(QWidget):
         if not ok2 or not new_pwd: return
         
         new_hash = hash_password(new_pwd)
-        self.main_app.export_config["admin_pwd_hash"] = new_hash
-        self.main_app.save_config()
+        self.main_app.report_manager.set_admin_pwd_hash(new_hash)
         show_message(self, "Успех", "Пароль администратора успешно изменен.")

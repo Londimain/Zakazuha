@@ -80,26 +80,27 @@ class SearchScreen(QWidget):
         btn_paste.setToolTip("Скопируйте список артикулов из Excel (столбиком) и нажмите сюда.")
         btn_paste.clicked.connect(self.import_from_clipboard)
         
-        btn_add = QPushButton("Добавить отмеченные")
-        btn_add.setStyleSheet("""
+        self.btn_add = QPushButton("Добавить отмеченные")
+        self.btn_add.setStyleSheet("""
             QPushButton { background-color: #5cb85c; color: black; font-weight: bold; border-radius: 4px; padding: 6px; }
             QPushButton:hover { background-color: #449d44; }
             QPushButton:pressed { background-color: #398439; }
         """)
-        btn_add.clicked.connect(self.add_checked)
+        self.btn_add.clicked.connect(self.add_checked)
         
-        btn_clear = QPushButton("Очистить список")
-        btn_clear.setStyleSheet("""
+        self.btn_clear = QPushButton("Очистить список")
+        self.btn_clear.setStyleSheet("""
             QPushButton { background-color: #d9534f; color: black; font-weight: bold; border-radius: 4px; padding: 6px; }
             QPushButton:hover { background-color: #c9302c; }
             QPushButton:pressed { background-color: #ac2925; }
         """)
-        btn_clear.clicked.connect(self.clear_results)
+        self.btn_clear.clicked.connect(self.clear_results)
         
         btn_layout.addWidget(btn_search)
         btn_layout.addWidget(btn_paste)
-        btn_layout.addWidget(btn_add)
-        btn_layout.addWidget(btn_clear)
+        btn_layout.addWidget(self.btn_add)
+        btn_layout.addWidget(self.btn_clear)
+        btn_layout.addStretch()
         btn_layout.addStretch()
         layout.addLayout(btn_layout)
 
@@ -132,6 +133,10 @@ class SearchScreen(QWidget):
         # ДОБАВЛЯЕМ ОТСЛЕЖИВАНИЕ КУРСОРА МЫШИ ДЛЯ ТАБЛИЦЫ
         self.table.setMouseTracking(True)
         self.table.mouseMoveEvent = self.table_mouse_move_event
+
+        # Кнопки действий изначально скрыты — список пуст
+        self.btn_add.setVisible(False)
+        self.btn_clear.setVisible(False)
 
     # НОВЫЙ МЕТОД ДЛЯ СБРОСА ВЫДЕЛЕНИЯ, КОГДА КУРСОР НИЖЕ СТРОК
     def table_mouse_move_event(self, event):
@@ -210,6 +215,11 @@ class SearchScreen(QWidget):
             
         self.src_layout.addStretch()
 
+    def _update_action_buttons(self):
+        has_results = self.table.rowCount() > 0
+        self.btn_add.setVisible(has_results)
+        self.btn_clear.setVisible(has_results)
+
     def _on_search_text_changed(self, text):
         if not text.strip():
             self._search_timer.stop()
@@ -217,6 +227,7 @@ class SearchScreen(QWidget):
             self._populate_rows = []
             self.table.setRowCount(0)
             self.hover_row = -1
+            self._update_action_buttons()
         else:
             self._search_timer.start()
 
@@ -228,6 +239,7 @@ class SearchScreen(QWidget):
             self._populate_rows = []
             self.table.setRowCount(0)
             self.hover_row = -1
+            self._update_action_buttons()
             return
 
         self._workers = [w for w in self._workers if w.isRunning()]
@@ -258,12 +270,15 @@ class SearchScreen(QWidget):
         self.table.setUpdatesEnabled(True)
         self.table.blockSignals(False)
 
+        self._update_action_buttons()
+
         QTimer.singleShot(0, self._populate_next_chunk)
 
     def _populate_next_chunk(self):
         if self._populate_query != self.search_input.text().strip():
             self._populate_rows = []
             self.table.setSortingEnabled(True)
+            self._update_action_buttons()
             return
 
         total = len(self._populate_rows)
@@ -272,6 +287,7 @@ class SearchScreen(QWidget):
 
         if start >= end:
             self.table.setSortingEnabled(True)
+            self._update_action_buttons()
             return
 
         self.table.blockSignals(True)
@@ -290,6 +306,7 @@ class SearchScreen(QWidget):
             QTimer.singleShot(0, self._populate_next_chunk)
         else:
             self.table.setSortingEnabled(True)
+            self._update_action_buttons()
 
     def _populate_one_row(self, row_idx, row_data):
         def format_val(val):
@@ -437,6 +454,7 @@ class SearchScreen(QWidget):
         self._populate_rows = []
         self.table.setRowCount(0)
         self.hover_row = -1
+        self._update_action_buttons()
         self.search_input.blockSignals(True)
         self.search_input.clear()
         self.search_input.blockSignals(False)

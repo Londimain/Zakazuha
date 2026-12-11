@@ -217,7 +217,6 @@ class ReportScreen(QWidget):
         btn_layout.addWidget(btn_add_items)
         btn_layout.addWidget(btn_cols)
         btn_layout.addWidget(btn_del)
-        btn_layout.addWidget(btn_clear)
         btn_layout.addStretch()
         layout.addLayout(btn_layout)
 
@@ -466,6 +465,20 @@ class ReportScreen(QWidget):
             date_from = self.date_from.date().toString("yyyy-MM-dd")
             date_to = self.date_to.date().toString("yyyy-MM-dd")
 
+        # --- СОХРАНЯЕМ ТЕКУЩЕЕ СОСТОЯНИЕ ПЕРЕД ОБНОВЛЕНИЕМ ---
+        expanded_ids = set()
+        checked_ids = set()
+        for rid, node in getattr(self, '_order_nodes', {}).items():
+            if node.isExpanded():
+                expanded_ids.add(rid)
+            w = self.table.itemWidget(node, 0)
+            if w:
+                cb = w.findChild(QCheckBox)
+                if cb and cb.isChecked():
+                    checked_ids.add(rid)
+        scroll_val = self.table.verticalScrollBar().value()
+        # -----------------------------------------------------
+
         self.current_data = self.main_app.report_manager.list_orders(search, date_from, date_to)
         self.table.clear()
         self.hover_item = None
@@ -544,6 +557,26 @@ class ReportScreen(QWidget):
                     self._populate_children_if_needed(node)
                     node.setExpanded(True)
                     self._sync_btn_state(node)
+
+        # --- ВОССТАНАВЛИВАЕМ СОСТОЯНИЕ ПОСЛЕ ОБНОВЛЕНИЯ ---
+        for rid in expanded_ids:
+            node = self._order_nodes.get(rid)
+            if node:
+                self._populate_children_if_needed(node)
+                node.setExpanded(True)
+                self._sync_btn_state(node)
+
+        for rid in checked_ids:
+            node = self._order_nodes.get(rid)
+            if node:
+                w = self.table.itemWidget(node, 0)
+                if w:
+                    cb = w.findChild(QCheckBox)
+                    if cb:
+                        cb.setChecked(True)
+
+        self.table.verticalScrollBar().setValue(scroll_val)
+        # --------------------------------------------------
 
     # ---------- Ленивая загрузка и заполнение детей ----------
 
@@ -1294,7 +1327,7 @@ class ReportScreen(QWidget):
         if pwd is None:
             return
 
-        admin_hash = self.main_app.export_config.get("admin_pwd_hash")
+        admin_hash = self.main_app.report_manager.get_admin_pwd_hash()
         if not verify_password(pwd, admin_hash):
             show_message(self, "Ошибка", "Неверный пароль!", is_error=True)
             return
@@ -1345,11 +1378,13 @@ class ReportScreen(QWidget):
         cb_art = QCheckBox("Артикул"); cb_art.setChecked(cfg.get("article", True))
         cb_name = QCheckBox("Наименование"); cb_name.setChecked(cfg.get("name", True))
         cb_qty = QCheckBox("Кол-во"); cb_qty.setChecked(cfg.get("qty", True))
+        cb_purpose = QCheckBox("Назначение"); cb_purpose.setChecked(cfg.get("purpose", True))
 
         grid_table.addWidget(cb_num, 0, 0)
         grid_table.addWidget(cb_art, 0, 1)
         grid_table.addWidget(cb_name, 1, 0)
         grid_table.addWidget(cb_qty, 1, 1)
+        grid_table.addWidget(cb_purpose, 2, 0)
 
         main_layout.addLayout(grid_table)
         main_layout.addSpacing(20)
@@ -1376,6 +1411,7 @@ class ReportScreen(QWidget):
             self.main_app.export_config = {
                 "num": cb_num.isChecked(), "article": cb_art.isChecked(),
                 "name": cb_name.isChecked(), "qty": cb_qty.isChecked(),
+                "purpose": cb_purpose.isChecked(),
                 "org": cb_org.isChecked(), "contact": cb_contact.isChecked(),
                 "fio": cb_fio.isChecked(), "cat": cb_cat.isChecked(),
                 "note": cb_note.isChecked(),
@@ -1409,6 +1445,7 @@ class ReportScreen(QWidget):
         self.main_app.order_manager.items = self.main_app.report_manager.get_items(row[0])
         self.main_app.editing_order = {
             "id": row[0], "path": "",
+            "updated_at": self.main_app.report_manager.get_order_updated_at(row[0]),
             "meta": {
                 "organization": row[2] or "",
                 "fio": row[5] or "",
